@@ -10,7 +10,6 @@ use crate::{
         apps::{App, AppCommand},
     },
     commands::Function,
-    utils::handle_from_icns,
 };
 
 /// The main config struct (effectively the config file's "schema")
@@ -213,13 +212,14 @@ pub struct Shelly {
 impl ToApp for Shelly {
     fn to_app(&self) -> App {
         let self_clone = self.clone();
+        let home = crate::home_dir();
         let icon = self_clone.icon_path.and_then(|x| {
-            let x = x.replace("~", &std::env::var("HOME").unwrap());
+            let x = x.replace("~", &home);
+            #[cfg(target_os = "macos")]
             if x.ends_with(".icns") {
-                handle_from_icns(Path::new(&x))
-            } else {
-                Some(Handle::from_path(Path::new(&x)))
+                return crate::utils::handle_from_icns(Path::new(&x));
             }
+            Some(Handle::from_path(Path::new(&x)))
         });
         App {
             ranking: 0,

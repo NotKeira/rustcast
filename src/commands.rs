@@ -3,8 +3,6 @@
 use std::{process::Command, thread};
 
 use arboard::Clipboard;
-use objc2_app_kit::NSWorkspace;
-use objc2_foundation::NSURL;
 
 use crate::{
     app::apps::{App, AppCommand},
@@ -36,12 +34,24 @@ impl Function {
             Function::OpenApp(path) => {
                 let path = path.to_owned();
                 thread::spawn(move || {
-                    NSWorkspace::new().openURL(&NSURL::fileURLWithPath(
-                        &objc2_foundation::NSString::from_str(&path),
-                    ));
+                    #[cfg(target_os = "macos")]
+                    {
+                        use objc2_app_kit::NSWorkspace;
+                        use objc2_foundation::{NSString, NSURL};
+                        NSWorkspace::new().openURL(&NSURL::fileURLWithPath(
+                            &NSString::from_str(&path),
+                        ));
+                    }
+                    #[cfg(not(target_os = "macos"))]
+                    {
+                        Command::new(&path).spawn().ok();
+                    }
                 });
             }
             Function::RunShellCommand(command) => {
+                #[cfg(target_os = "windows")]
+                Command::new("cmd").args(["/c", command]).spawn().ok();
+                #[cfg(not(target_os = "windows"))]
                 Command::new("sh").arg("-c").arg(command).spawn().ok();
             }
             Function::RandomVar(var) => {
@@ -63,15 +73,7 @@ impl Function {
                 let query_args = query_string.replace(" ", "+");
                 let query = config.search_url.replace("%s", &query_args);
                 let query = query.strip_suffix("?").unwrap_or(&query).to_string();
-                thread::spawn(move || {
-                    NSWorkspace::new().openURL(
-                        &NSURL::URLWithString_relativeToURL(
-                            &objc2_foundation::NSString::from_str(&query),
-                            None,
-                        )
-                        .unwrap(),
-                    );
-                });
+                crate::utils::open_url(&query);
             }
 
             Function::OpenWebsite(url) => {
@@ -80,15 +82,7 @@ impl Function {
                 } else {
                     format!("https://{}", url)
                 };
-                thread::spawn(move || {
-                    NSWorkspace::new().openURL(
-                        &NSURL::URLWithString_relativeToURL(
-                            &objc2_foundation::NSString::from_str(&open),
-                            None,
-                        )
-                        .unwrap(),
-                    );
-                });
+                crate::utils::open_url(&open);
             }
 
             Function::Calculate(expr) => {

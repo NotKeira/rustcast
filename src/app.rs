@@ -5,7 +5,7 @@ use crate::app::apps::{App, AppCommand, ICNS_ICON};
 use crate::commands::Function;
 use crate::config::{Config, MainPage, Shelly};
 use crate::debounce::DebouncePolicy;
-use crate::platform::macos::launching::Shortcut;
+use crate::platform::Shortcut;
 use crate::utils::icns_data_to_handle;
 use crate::{app::tile::ExtSender, clipboard::ClipBoardContentType};
 use iced::time::Duration;

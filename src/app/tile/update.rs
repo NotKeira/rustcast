@@ -35,9 +35,8 @@ use crate::commands::Function;
 use crate::config::Config;
 use crate::config::MainPage;
 use crate::debounce::DebouncePolicy;
-use crate::platform::macos::launching::Shortcut;
-use crate::platform::macos::launching::global_handler;
-use crate::platform::macos::{start_at_login, stop_at_login};
+use crate::platform::Shortcut;
+use crate::platform::{global_handler, start_at_login, stop_at_login};
 use crate::quit::get_open_apps;
 use crate::unit_conversion;
 use crate::utils::is_valid_url;
@@ -86,9 +85,9 @@ pub fn handle_update(tile: &mut Tile, message: Message) -> Task<Message> {
         Message::HideTrayIcon => {
             tile.tray_icon = None;
             tile.config.show_trayicon = false;
-            let home = std::env::var("HOME").unwrap();
+            let config_path = crate::config_dir() + "/config.toml";
             let confg_str = toml::to_string(&tile.config).unwrap();
-            thread::spawn(move || fs::write(home + "/.config/rustcast/config.toml", confg_str));
+            thread::spawn(move || fs::write(config_path, confg_str));
             Task::none()
         }
 
@@ -256,8 +255,7 @@ pub fn handle_update(tile: &mut Tile, message: Message) -> Task<Message> {
         Message::SaveRanking => {
             tile.ranking = tile.options.get_rankings();
             let string_rep = toml::to_string(&tile.ranking).unwrap_or("".to_string());
-            let ranking_file_path =
-                std::env::var("HOME").unwrap_or("/".to_string()) + "/.config/rustcast/ranking.toml";
+            let ranking_file_path = crate::config_dir() + "/ranking.toml";
             fs::write(ranking_file_path, string_rep).ok();
             Task::none()
         }
@@ -268,11 +266,8 @@ pub fn handle_update(tile: &mut Tile, message: Message) -> Task<Message> {
         Message::ReloadConfig => {
             info!("Reloading config");
             let new_config: Config = match toml::from_str(
-                &fs::read_to_string(
-                    std::env::var("HOME").unwrap_or("".to_owned())
-                        + "/.config/rustcast/config.toml",
-                )
-                .unwrap_or("".to_owned()),
+                &fs::read_to_string(crate::config_dir() + "/config.toml")
+                    .unwrap_or("".to_owned()),
             ) {
                 Ok(a) => a,
                 Err(_) => return Task::none(),
@@ -650,9 +645,7 @@ pub fn handle_update(tile: &mut Tile, message: Message) -> Task<Message> {
 
         Message::OpenFileDialogue(mode_name) => rfd::FileDialog::new()
             .add_filter("shell", &["sh", "bash", "zsh"])
-            .set_directory(
-                std::env::var("HOME").unwrap_or("".to_string()) + "/.config/rustcast/config.toml",
-            )
+            .set_directory(crate::config_dir())
             .pick_file()
             .and_then(|path| {
                 path.to_str().map(|path_str| {
@@ -797,8 +790,7 @@ pub fn handle_update(tile: &mut Tile, message: Message) -> Task<Message> {
         }
 
         Message::WriteConfig(page_switch) => {
-            let config_file_path =
-                std::env::var("HOME").unwrap_or("".to_string()) + "/.config/rustcast/config.toml";
+            let config_file_path = crate::config_dir() + "/config.toml";
 
             tile.config.aliases.remove("");
             tile.config.modes.remove("");

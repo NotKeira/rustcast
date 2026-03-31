@@ -17,7 +17,7 @@ use std::{collections::HashMap, fs::OpenOptions, path::Path};
 use crate::{
     app::tile::{self, Hotkeys, Tile},
     config::Config,
-    platform::macos::{get_autostart_status, launching::Shortcut},
+    platform::Shortcut,
 };
 
 use log::info;
@@ -28,11 +28,11 @@ use self::platform::set_activation_policy_accessory;
 fn main() -> iced::Result {
     set_activation_policy_accessory();
 
-    let home = std::env::var("HOME").unwrap();
+    let home = home_dir();
 
-    let file_path = home.clone() + "/.config/rustcast/config.toml";
+    let file_path = config_dir() + "/config.toml";
     if !Path::new(&file_path).exists() {
-        std::fs::create_dir_all(home.clone() + "/.config/rustcast").unwrap();
+        std::fs::create_dir_all(config_dir()).unwrap();
         std::fs::write(
             &file_path,
             toml::to_string(&Config::default()).unwrap_or_else(|x| x.to_string()),
@@ -45,7 +45,7 @@ fn main() -> iced::Result {
         Err(_) => Config::default(),
     };
 
-    config.start_at_login = get_autostart_status();
+    config.start_at_login = platform::get_autostart_status();
 
     if cfg!(debug_assertions) {
         let sub = tracing_subscriber::fmt().finish();
@@ -96,4 +96,31 @@ fn main() -> iced::Result {
     .subscription(Tile::subscription)
     .theme(Tile::theme)
     .run()
+}
+
+/// Returns the user's home directory as a `String`.
+pub fn home_dir() -> String {
+    #[cfg(target_os = "windows")]
+    {
+        std::env::var("USERPROFILE")
+            .or_else(|_| std::env::var("HOMEPATH"))
+            .unwrap_or_else(|_| "C:\\Users\\User".to_string())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        std::env::var("HOME").unwrap_or_else(|_| "/".to_string())
+    }
+}
+
+/// Returns the path to RustCast's configuration directory.
+pub fn config_dir() -> String {
+    #[cfg(target_os = "windows")]
+    {
+        let appdata = std::env::var("APPDATA").unwrap_or_else(|_| home_dir());
+        format!("{}\\rustcast", appdata)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        home_dir() + "/.config/rustcast"
+    }
 }

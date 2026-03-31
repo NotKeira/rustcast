@@ -16,7 +16,7 @@ use tray_icon::{
 use crate::{
     app::{Message, tile::ExtSender},
     config::Config,
-    platform::macos::launching::Shortcut,
+    platform::Shortcut,
     utils::open_url,
 };
 
