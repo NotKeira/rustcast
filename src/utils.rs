@@ -2,26 +2,33 @@
 use std::{path::Path, thread};
 
 use iced::widget::image::Handle;
-use icns::IconFamily;
-use image::RgbaImage;
-use objc2_app_kit::NSWorkspace;
-use objc2_foundation::NSURL;
 
+/// Decode a `Vec<u8>` of ICNS data into an iced image [`Handle`].
+/// On macOS this uses the `icns` crate; on all other platforms it returns `None`.
 pub fn icns_data_to_handle(data: Vec<u8>) -> Option<Handle> {
-    let family = IconFamily::read(std::io::Cursor::new(&data)).ok()?;
-
-    let icon_type = family.available_icons();
-
-    let icon = family.get_icon_with_type(*icon_type.first()?).ok()?;
-    let image = RgbaImage::from_raw(icon.width(), icon.height(), icon.data().to_vec())?;
-    Some(Handle::from_rgba(
-        image.width(),
-        image.height(),
-        image.into_raw(),
-    ))
+    #[cfg(target_os = "macos")]
+    {
+        use icns::IconFamily;
+        use image::RgbaImage;
+        let family = IconFamily::read(std::io::Cursor::new(&data)).ok()?;
+        let icon_type = family.available_icons();
+        let icon = family.get_icon_with_type(*icon_type.first()?).ok()?;
+        let image = RgbaImage::from_raw(icon.width(), icon.height(), icon.data().to_vec())?;
+        Some(Handle::from_rgba(
+            image.width(),
+            image.height(),
+            image.into_raw(),
+        ))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = data;
+        None
+    }
 }
 
-/// This converts an icns file to an iced image handle
+/// This converts an icns file to an iced image handle (macOS only)
+#[cfg(target_os = "macos")]
 pub(crate) fn handle_from_icns(path: &Path) -> Option<Handle> {
     let data = std::fs::read(path).ok()?;
     icns_data_to_handle(data)
@@ -31,10 +38,31 @@ pub(crate) fn handle_from_icns(path: &Path) -> Option<Handle> {
 pub fn open_url(url: &str) {
     let url = url.to_owned();
     thread::spawn(move || {
-        NSWorkspace::new().openURL(
-            &NSURL::URLWithString_relativeToURL(&objc2_foundation::NSString::from_str(&url), None)
+        #[cfg(target_os = "macos")]
+        {
+            use objc2_app_kit::NSWorkspace;
+            use objc2_foundation::NSURL;
+            NSWorkspace::new().openURL(
+                &NSURL::URLWithString_relativeToURL(
+                    &objc2_foundation::NSString::from_str(&url),
+                    None,
+                )
                 .unwrap(),
-        );
+            );
+        }
+
+        #[cfg(target_os = "windows")]
+        {
+            std::process::Command::new("cmd")
+                .args(["/c", "start", "", &url])
+                .spawn()
+                .ok();
+        }
+
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        {
+            std::process::Command::new("xdg-open").arg(&url).spawn().ok();
+        }
     });
 }
 

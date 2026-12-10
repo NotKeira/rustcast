@@ -59,10 +59,8 @@ pub fn new(hotkeys: Hotkeys, config: &Config) -> (Tile, Task<Message>) {
     options.par_sort_by_key(|x| x.display_name.len());
     let options = AppIndex::from_apps(options);
 
-    let home = std::env::var("HOME").unwrap_or("/".to_string());
-
     let ranking = toml::from_str(
-        &fs::read_to_string(home + "/.config/rustcast/ranking.toml").unwrap_or("".to_string()),
+        &fs::read_to_string(crate::config_dir() + "/ranking.toml").unwrap_or("".to_string()),
     )
     .unwrap_or(HashMap::new());
 
@@ -78,6 +76,7 @@ pub fn new(hotkeys: Hotkeys, config: &Config) -> (Tile, Task<Message>) {
             hotkeys,
             emoji_apps: AppIndex::from_apps(App::emoji_apps()),
             visible: true,
+            #[cfg(target_os = "macos")]
             frontmost: None,
             focused: false,
             config: config.clone(),

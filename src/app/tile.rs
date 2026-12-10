@@ -8,7 +8,7 @@ use crate::clipboard::ClipBoardContentType;
 use crate::config::{Config, Shelly};
 use crate::debounce::Debouncer;
 use crate::platform::default_app_paths;
-use crate::platform::macos::launching::Shortcut;
+use crate::platform::Shortcut;
 
 use arboard::Clipboard;
 
@@ -23,10 +23,13 @@ use iced::{
 use iced::{event, window};
 
 use log::{info, warn};
+#[cfg(target_os = "macos")]
 use objc2::rc::Retained;
+#[cfg(target_os = "macos")]
 use objc2_app_kit::NSRunningApplication;
 use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 use rayon::slice::ParallelSliceMut;
+#[cfg(target_os = "macos")]
 use tokio::io::AsyncBufReadExt;
 use tray_icon::TrayIcon;
 
@@ -150,7 +153,7 @@ impl AppIndex {
 /// - Emoji Apps ([`AppIndex`]) emojis that are considered as "apps"
 /// - Visible (bool) whether the window is visible or not
 /// - Focused (bool) whether the window is focused or not
-/// - Frontmost ([`Option<Retained<NSRunningApplication>>`]) the frontmost application before the window was opened
+/// - Frontmost (macOS only: [`Option<Retained<NSRunningApplication>>`]) the frontmost application before the window was opened
 /// - Config ([`Config`]) the app's config
 /// - Hotkeys, storing the hotkey used for directly opening to the clipboard history page, and
 ///   opening the app
@@ -172,6 +175,7 @@ pub struct Tile {
     emoji_apps: AppIndex,
     visible: bool,
     focused: bool,
+    #[cfg(target_os = "macos")]
     frontmost: Option<Retained<NSRunningApplication>>,
     pub config: Config,
     hotkeys: Hotkeys,
@@ -313,7 +317,8 @@ impl Tile {
         self.options.top_ranked(5)
     }
 
-    /// Gets the frontmost application to focus later.
+    /// Gets the frontmost application to focus later (macOS only).
+    #[cfg(target_os = "macos")]
     pub fn capture_frontmost(&mut self) {
         use objc2_app_kit::NSWorkspace;
 
@@ -321,7 +326,12 @@ impl Tile {
         self.frontmost = ws.frontmostApplication();
     }
 
+    /// Restores the frontmost application (macOS only).
+    #[cfg(not(target_os = "macos"))]
+    pub fn capture_frontmost(&mut self) {}
+
     /// Restores the frontmost application.
+    #[cfg(target_os = "macos")]
     #[allow(deprecated)]
     pub fn restore_frontmost(&mut self) {
         use objc2_app_kit::NSApplicationActivationOptions;
@@ -330,6 +340,10 @@ impl Tile {
             app.activateWithOptions(NSApplicationActivationOptions::ActivateIgnoringOtherApps);
         }
     }
+
+    /// Restores the frontmost application (no-op on non-macOS).
+    #[cfg(not(target_os = "macos"))]
+    pub fn restore_frontmost(&mut self) {}
 }
 
 /// This is the subscription function that handles the change in clipboard history
@@ -370,6 +384,7 @@ fn handle_clipboard_history() -> impl futures::Stream<Item = Message> {
 ///
 /// Returns when stdout reaches EOF, the receiver signals a new query, or
 /// max results are reached. Caller is responsible for process lifetime.
+#[cfg(target_os = "macos")]
 async fn read_mdfind_results(
     stdout: tokio::process::ChildStdout,
     home_dir: &str,
@@ -468,10 +483,11 @@ fn count_dirs_in_dir(dir: impl AsRef<std::path::Path>) -> usize {
         .count()
 }
 
-/// Async subscription that spawns `mdfind` for file search queries.
+/// Async subscription that spawns `mdfind` for file search queries (macOS only).
 ///
 /// Uses a `watch` channel so the Tile can push new (query, dirs) pairs.
 /// Each query change cancels any running `mdfind` and starts a fresh one.
+#[cfg(target_os = "macos")]
 fn handle_file_search() -> impl futures::Stream<Item = Message> {
     stream::channel(100, async |mut output| {
         let (sender, mut receiver) =
@@ -566,6 +582,21 @@ fn handle_file_search() -> impl futures::Stream<Item = Message> {
             proc.kill().await.ok();
             proc.wait().await.ok();
         }
+    })
+}
+
+/// Stub for non-macOS platforms: registers the sender but never produces file search results.
+#[cfg(not(target_os = "macos"))]
+fn handle_file_search() -> impl futures::Stream<Item = Message> {
+    stream::channel(1, async |mut output| {
+        let (sender, _receiver) =
+            tokio::sync::watch::channel((String::new(), Vec::<String>::new()));
+        output
+            .send(Message::SetFileSearchSender(sender))
+            .await
+            .ok();
+        // Park the task — file search is not supported on this platform.
+        std::future::pending::<()>().await;
     })
 }
 

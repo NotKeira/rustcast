@@ -10,8 +10,10 @@ use rayon::iter::{IntoParallelIterator, IntoParallelRefIterator, ParallelIterato
 use crate::{
     app::apps::{App, AppCommand},
     commands::Function,
-    utils::handle_from_icns,
 };
+
+#[cfg(target_os = "macos")]
+use crate::utils::handle_from_icns;
 
 pub fn default_app_paths()
 -> impl IntoParallelIterator<Item = String> + for<'a> IntoParallelRefIterator<'a, Item = &'a String>
@@ -84,70 +86,74 @@ fn discover_apps(
         });
 
         let icons = if store_icons {
-            match fs::read_to_string(format!("{}/Contents/Info.plist", path_str)).map(|content| {
-                let icon_line = content
-                    .lines()
-                    .scan(false, |expect_next, line| {
-                        if *expect_next {
-                            *expect_next = false;
-                            // Return this line to the iterator
-                            return Some(Some(line));
+            #[cfg(target_os = "macos")]
+            {
+                match fs::read_to_string(format!("{}/Contents/Info.plist", path_str))
+                    .map(|content| {
+                        let icon_line = content
+                            .lines()
+                            .scan(false, |expect_next, line| {
+                                if *expect_next {
+                                    *expect_next = false;
+                                    return Some(Some(line));
+                                }
+
+                                if line.trim() == "<key>CFBundleIconFile</key>" {
+                                    *expect_next = true;
+                                }
+
+                                Some(None)
+                            })
+                            .flatten()
+                            .next()
+                            .map(|x| {
+                                x.trim()
+                                    .strip_prefix("<string>")
+                                    .unwrap_or("")
+                                    .strip_suffix("</string>")
+                                    .unwrap_or("")
+                            });
+
+                        handle_from_icns(Path::new(&format!(
+                            "{}/Contents/Resources/{}",
+                            path_str,
+                            icon_line.unwrap_or("AppIcon.icns")
+                        )))
+                    }) {
+                    Ok(Some(a)) => Some(a),
+                    _ => {
+                        let direntry =
+                            fs::read_dir(format!("{}/Contents/Resources", path_str))
+                                .into_iter()
+                                .flatten()
+                                .filter_map(|x| {
+                                    let file = x.ok()?;
+                                    let name = file.file_name();
+                                    let file_name = name.to_str()?;
+                                    if file_name.ends_with(".icns") {
+                                        Some(file.path())
+                                    } else {
+                                        None
+                                    }
+                                })
+                                .collect::<Vec<PathBuf>>();
+
+                        if direntry.len() > 1 {
+                            let icns_vec = direntry
+                                .iter()
+                                .filter(|x| x.ends_with("AppIcon.icns"))
+                                .collect::<Vec<&PathBuf>>();
+                            handle_from_icns(icns_vec.first().unwrap_or(&&PathBuf::new()))
+                        } else if !direntry.is_empty() {
+                            handle_from_icns(direntry.first().unwrap_or(&PathBuf::new()))
+                        } else {
+                            None
                         }
-
-                        if line.trim() == "<key>CFBundleIconFile</key>" {
-                            *expect_next = true;
-                        }
-
-                        // For lines that are not the one after the key, return None to skip
-                        Some(None)
-                    })
-                    .flatten() // remove the Nones
-                    .next()
-                    .map(|x| {
-                        x.trim()
-                            .strip_prefix("<string>")
-                            .unwrap_or("")
-                            .strip_suffix("</string>")
-                            .unwrap_or("")
-                    });
-
-                handle_from_icns(Path::new(&format!(
-                    "{}/Contents/Resources/{}",
-                    path_str,
-                    icon_line.unwrap_or("AppIcon.icns")
-                )))
-            }) {
-                Ok(Some(a)) => Some(a),
-                _ => {
-                    // Fallback method
-                    let direntry = fs::read_dir(format!("{}/Contents/Resources", path_str))
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|x| {
-                            let file = x.ok()?;
-                            let name = file.file_name();
-                            let file_name = name.to_str()?;
-                            if file_name.ends_with(".icns") {
-                                Some(file.path())
-                            } else {
-                                None
-                            }
-                        })
-                        .collect::<Vec<PathBuf>>();
-
-                    if direntry.len() > 1 {
-                        let icns_vec = direntry
-                            .iter()
-                            .filter(|x| x.ends_with("AppIcon.icns"))
-                            .collect::<Vec<&PathBuf>>();
-                        handle_from_icns(icns_vec.first().unwrap_or(&&PathBuf::new()))
-                    } else if !direntry.is_empty() {
-                        handle_from_icns(direntry.first().unwrap_or(&PathBuf::new()))
-                    } else {
-                        None
                     }
                 }
             }
+            #[cfg(not(target_os = "macos"))]
+            None
         } else {
             None
         };
